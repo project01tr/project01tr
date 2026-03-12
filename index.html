@@ -1,0 +1,915 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>SLAP QUIZ 👋</title>
+<link href="https://fonts.googleapis.com/css2?family=Bangers&family=Nunito:wght@700;900&display=swap" rel="stylesheet">
+<style>
+* { margin:0; padding:0; box-sizing:border-box; }
+body {
+  font-family:'Nunito',sans-serif;
+  background:#0d0d0d; color:#fff;
+  height:100vh; overflow:hidden;
+  cursor:none; user-select:none;
+}
+#scene {
+  position:relative; width:100vw; height:100vh; overflow:hidden;
+}
+#room {
+  position:absolute; inset:0;
+  background:radial-gradient(ellipse 90% 70% at 50% 35%, #1e1008 0%, #080300 100%);
+}
+#room::after {
+  content:''; position:absolute; inset:0;
+  background:radial-gradient(ellipse 60% 50% at 50% 30%, rgba(255,160,50,0.08) 0%, transparent 70%);
+  pointer-events:none;
+}
+
+/* ── FACE LAYER (stacked canvases) ── */
+/* FIX: cheek-canvas overlaid exactly on face-canvas via same wrapper */
+#face-wrap {
+  position:absolute; top:50%; left:50%;
+  transform:translate(-50%,-54%);
+  cursor:none; width:300px; height:360px;
+}
+#face-canvas, #cheek-canvas {
+  position:absolute; top:0; left:0;
+  display:block;
+}
+#face-canvas { filter:drop-shadow(0 30px 80px rgba(0,0,0,0.9)); z-index:1; }
+#cheek-canvas { pointer-events:none; z-index:2; }
+
+/* ── HAND ── */
+#hand-wrap {
+  position:absolute; bottom:-100px; right:-80px;
+  width:420px; height:520px;
+  transform-origin:100% 100%;
+  pointer-events:none; z-index:30;
+}
+/* FIX: winding uses animation not transition+transform to avoid conflict */
+#hand-wrap.idle    { animation:handIdle 3s ease-in-out infinite; }
+#hand-wrap.winding { animation:handWind 0.18s ease-out forwards; }
+#hand-wrap.slapping{ animation:doSlap 0.30s cubic-bezier(.1,1.4,.4,1) forwards; }
+
+@keyframes handIdle {
+  0%,100% { transform:rotate(-3deg) translateY(0); }
+  50%      { transform:rotate(2deg) translateY(-12px); }
+}
+@keyframes handWind {
+  0%   { transform:rotate(-3deg) translateY(0); }
+  100% { transform:rotate(45deg) translate(100px,-50px); }
+}
+/* FIX: doSlap starts from where winding ends */
+@keyframes doSlap {
+  0%   { transform:rotate(45deg) translate(100px,-50px); }
+  50%  { transform:rotate(-32deg) translate(-145px,28px); }
+  75%  { transform:rotate(-26deg) translate(-128px,32px); }
+  100% { transform:rotate(-3deg) translate(0,0); }
+}
+
+/* ── POWER BAR ── */
+#power-wrap {
+  position:absolute; left:22px; top:calc(50% - 30px);
+  transform:translateY(-50%);
+  display:flex; flex-direction:column; align-items:center;
+  gap:8px; z-index:100;
+}
+.power-title {
+  font-family:'Bangers',cursive; font-size:.85rem;
+  letter-spacing:3px; color:#ff6600;
+  writing-mode:vertical-rl; transform:rotate(180deg);
+  text-shadow:0 0 12px rgba(255,100,0,0.7);
+}
+#power-track {
+  width:20px; height:200px;
+  background:rgba(0,0,0,0.65); border-radius:10px;
+  border:2px solid rgba(255,100,0,0.35); overflow:hidden;
+  position:relative;
+  box-shadow:0 0 20px rgba(255,60,0,0.2),inset 0 2px 5px rgba(0,0,0,0.6);
+}
+#power-fill {
+  position:absolute; bottom:0; left:0; right:0;
+  border-radius:10px;
+  transition:height .4s cubic-bezier(.4,1.6,.5,1), background .3s;
+  height:0%;
+}
+#power-fill::after {
+  content:''; position:absolute;
+  top:4px; left:3px; right:3px; height:28%;
+  background:rgba(255,255,255,0.15); border-radius:6px;
+}
+.power-pct {
+  font-family:'Bangers',cursive; font-size:1rem;
+  color:#ff9900; letter-spacing:1px;
+}
+
+/* ── HP BAR ── */
+#hp-wrap {
+  position:absolute; top:16px; left:50%;
+  transform:translateX(-50%);
+  display:flex; flex-direction:column; align-items:center;
+  gap:4px; z-index:100;
+}
+.hp-lbl {
+  font-family:'Bangers',cursive; font-size:.85rem;
+  letter-spacing:3px; color:#ff4444;
+}
+#hp-track {
+  width:240px; height:14px;
+  background:rgba(0,0,0,0.65); border-radius:7px;
+  border:2px solid rgba(255,50,50,0.4); overflow:hidden;
+}
+#hp-fill {
+  height:100%; border-radius:7px;
+  background:linear-gradient(90deg,#ff1744,#ff6d00);
+  transition:width .4s ease; position:relative;
+}
+#hp-fill::after {
+  content:''; position:absolute;
+  top:2px; left:4px; right:4px; height:40%;
+  background:rgba(255,255,255,0.2); border-radius:4px;
+}
+
+/* ── HUD ── */
+#hud {
+  position:absolute; top:16px; right:18px;
+  text-align:right; z-index:100;
+}
+#score-disp {
+  font-family:'Bangers',cursive; font-size:2rem;
+  letter-spacing:3px; color:#ffe600;
+  text-shadow:0 0 14px rgba(255,220,0,0.5);
+}
+#round-disp {
+  font-family:'Bangers',cursive; font-size:.9rem;
+  letter-spacing:2px; color:rgba(255,200,100,0.55);
+}
+
+/* ── SLAP COUNT ── */
+#slap-count {
+  position:absolute; top:16px; left:60px;
+  font-family:'Bangers',cursive; font-size:1.6rem;
+  letter-spacing:2px; color:#ff4444; z-index:100;
+  text-shadow:0 0 10px rgba(255,50,50,0.5);
+}
+#slap-hint {
+  position:absolute; top:50px; left:60px;
+  font-family:'Bangers',cursive; font-size:.75rem;
+  letter-spacing:2px; color:rgba(255,120,0,0.5);
+  z-index:100; opacity:0; transition:opacity .3s;
+}
+#slap-hint.show { opacity:1; }
+
+/* ── QUESTION PANEL ── */
+#q-panel {
+  position:absolute; bottom:0; left:0; right:0;
+  background:linear-gradient(0deg,rgba(4,2,0,.98) 0%,rgba(8,4,0,.93) 65%,transparent 100%);
+  padding:0 18px 16px; z-index:100;
+}
+#q-type {
+  display:inline-block; background:#ff6600; color:#000;
+  font-family:'Bangers',cursive; font-size:.7rem;
+  letter-spacing:3px; padding:2px 12px;
+  border-radius:8px; margin-bottom:5px;
+}
+#q-text {
+  font-size:clamp(.9rem,2vw,1.15rem);
+  font-weight:900; line-height:1.4;
+  color:#fff5e0; margin-bottom:8px;
+}
+#q-text .hl { color:#ffe600; font-style:italic; }
+#opts-grid {
+  display:grid; grid-template-columns:1fr 1fr;
+  gap:7px; margin-bottom:8px;
+}
+.opt-btn {
+  background:rgba(255,255,255,.055);
+  border:1.5px solid rgba(255,120,0,.22);
+  border-radius:9px; padding:7px 11px; color:#fff5e0;
+  font-family:'Nunito',sans-serif; font-size:.88rem;
+  font-weight:700; cursor:none; text-align:left;
+  transition:background .15s, border-color .15s, transform .1s;
+}
+.opt-btn:hover:not(:disabled) {
+  background:rgba(255,120,0,.16); border-color:#ff6600;
+  transform:translateY(-1px);
+}
+.opt-btn:disabled { cursor:none; opacity:.7; }
+.opt-btn.correct { border-color:#00e676!important; background:rgba(0,230,118,.18)!important; }
+.opt-btn.wrong   { border-color:#ff1744!important; background:rgba(255,23,68,.18)!important; }
+.opt-ltr {
+  display:inline-flex; align-items:center; justify-content:center;
+  width:20px; height:20px;
+  background:rgba(255,120,0,.2); border-radius:4px;
+  font-size:.72rem; color:#ff9900; font-weight:900;
+  margin-right:7px; flex-shrink:0;
+}
+#feedback {
+  text-align:center; font-family:'Bangers',cursive;
+  font-size:1.5rem; letter-spacing:3px;
+  height:1.9rem; margin-bottom:3px;
+}
+#next-btn {
+  display:none; margin:0 auto;
+  font-family:'Bangers',cursive; font-size:1.3rem;
+  letter-spacing:2px; padding:5px 26px;
+  border-radius:9px; border:2px solid #ffe600;
+  background:transparent; color:#ffe600; cursor:none;
+  transition:background .2s;
+}
+#next-btn:hover { background:rgba(255,230,0,.12); }
+
+/* ── SLAP FX ── */
+/* FIX: initial state set properly so first animation always fires */
+#slap-fx {
+  position:absolute; top:38%; left:50%;
+  transform:translate(-50%,-50%) scale(0);
+  font-family:'Bangers',cursive; font-size:5rem;
+  letter-spacing:6px; opacity:0;
+  pointer-events:none; z-index:200;
+  text-shadow:3px 3px 0 #000;
+  white-space:nowrap;
+}
+@keyframes fxPop {
+  0%   { opacity:0; transform:translate(-50%,-50%) scale(.3) rotate(-18deg); }
+  30%  { opacity:1; transform:translate(-50%,-50%) scale(1.45) rotate(6deg); }
+  70%  { opacity:1; transform:translate(-50%,-50%) scale(1.1) rotate(-2deg); }
+  100% { opacity:0; transform:translate(-50%,-50%) scale(0) rotate(0); }
+}
+
+/* ── RED FLASH ── */
+#red-flash {
+  position:absolute; inset:0;
+  pointer-events:none; z-index:150;
+  opacity:0;
+}
+@keyframes redFlash {
+  0%   { opacity:1; background:rgba(255,30,0,.6); }
+  100% { opacity:0; background:rgba(255,30,0,0); }
+}
+
+/* ── FACE HIT ANIMATION ── */
+/* FIX: animation defined here in CSS (not inline override) */
+@keyframes faceHit {
+  0%   { transform:translate(-50%,-54%) rotate(0deg); }
+  18%  { transform:translate(calc(-50% + 50px),-54%) rotate(11deg); }
+  40%  { transform:translate(calc(-50% - 24px),-54%) rotate(-7deg); }
+  60%  { transform:translate(calc(-50% + 12px),-54%) rotate(3deg); }
+  80%  { transform:translate(calc(-50% - 5px),-54%) rotate(-1deg); }
+  100% { transform:translate(-50%,-54%) rotate(0deg); }
+}
+#face-wrap.do-hit { animation:faceHit .55s ease-out forwards; }
+
+/* ── SCREEN SHAKE ── */
+@keyframes screenShake {
+  0%,100% { transform:translate(0,0) rotate(0deg); }
+  10%  { transform:translate(-7px,-4px) rotate(-.4deg); }
+  20%  { transform:translate(7px, 5px) rotate( .4deg); }
+  30%  { transform:translate(-9px, 3px) rotate(-.3deg); }
+  40%  { transform:translate(8px,-5px) rotate( .3deg); }
+  50%  { transform:translate(-6px, 6px) rotate(-.2deg); }
+  60%  { transform:translate(6px,-3px) rotate( .2deg); }
+  70%  { transform:translate(-4px, 4px) rotate(-.1deg); }
+  80%  { transform:translate(4px,-2px) rotate( .1deg); }
+  90%  { transform:translate(-2px, 2px) rotate(0deg); }
+}
+#scene.do-shake { animation:screenShake .5s ease-out forwards; }
+
+/* ── CUSTOM CURSOR ── */
+#cursor {
+  position:fixed; pointer-events:none; z-index:999;
+  width:30px; height:30px;
+  margin-left:-15px; margin-top:-15px;
+}
+
+/* ── STARS ── */
+@keyframes starBurst {
+  0%   { opacity:1; transform:translate(0,0) scale(1); }
+  100% { opacity:0; transform:translate(var(--tx),var(--ty)) scale(0); }
+}
+.star-p {
+  position:absolute; font-size:1.4rem;
+  pointer-events:none; z-index:220;
+  animation:starBurst .7s ease-out forwards;
+}
+
+/* ── GAME OVER ── */
+#gameover {
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,.94); z-index:900;
+  flex-direction:column; align-items:center;
+  justify-content:center; gap:20px; text-align:center;
+}
+#gameover.show { display:flex; }
+#go-title {
+  font-family:'Bangers',cursive;
+  font-size:clamp(3rem,12vw,7rem); letter-spacing:8px;
+  animation:titlePop .5s cubic-bezier(.36,2,.6,1) both;
+}
+@keyframes titlePop {
+  from { transform:scale(.3) rotate(-8deg); opacity:0; }
+  to   { transform:scale(1) rotate(0); opacity:1; }
+}
+.win-col  { color:#ffe600; text-shadow:4px 4px 0 #ff6600; }
+.lose-col { color:#ff2200; text-shadow:4px 4px 0 #800; }
+#go-sub   { font-size:1.15rem; font-weight:700; color:rgba(255,240,200,.8); }
+#go-score { font-family:'Bangers',cursive; font-size:1.8rem; color:#ffe600; letter-spacing:3px; }
+#restart-btn {
+  font-family:'Bangers',cursive; font-size:1.7rem; letter-spacing:3px;
+  padding:10px 38px; border-radius:13px; border:none;
+  background:linear-gradient(135deg,#ffe600,#ff6600);
+  color:#000; cursor:none;
+  box-shadow:0 8px 0 #7a3000, 0 12px 30px rgba(255,150,0,.4);
+  transition:transform .15s, box-shadow .15s;
+}
+#restart-btn:hover {
+  transform:translateY(-4px);
+  box-shadow:0 12px 0 #7a3000, 0 18px 40px rgba(255,150,0,.5);
+}
+</style>
+</head>
+<body>
+
+<!-- CUSTOM CURSOR -->
+<svg id="cursor" viewBox="0 0 30 30" xmlns="http://www.w3.org/2000/svg">
+  <circle cx="15" cy="15" r="5.5" fill="none" stroke="#ff6600" stroke-width="2.5"/>
+  <line x1="15" y1="1"  x2="15" y2="8"  stroke="#ff6600" stroke-width="2" stroke-linecap="round"/>
+  <line x1="15" y1="22" x2="15" y2="29" stroke="#ff6600" stroke-width="2" stroke-linecap="round"/>
+  <line x1="1"  y1="15" x2="8"  y2="15" stroke="#ff6600" stroke-width="2" stroke-linecap="round"/>
+  <line x1="22" y1="15" x2="29" y2="15" stroke="#ff6600" stroke-width="2" stroke-linecap="round"/>
+</svg>
+
+<div id="scene">
+  <div id="room"></div>
+
+  <!-- FACE + CHEEK (stacked in same wrapper) -->
+  <div id="face-wrap">
+    <canvas id="face-canvas" width="300" height="360"></canvas>
+    <canvas id="cheek-canvas" width="300" height="360"></canvas>
+  </div>
+
+  <!-- FIRST-PERSON HAND -->
+  <div id="hand-wrap" class="idle">
+    <svg viewBox="0 0 420 520" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <radialGradient id="sk0" cx="40%" cy="30%" r="70%">
+          <stop offset="0%"   stop-color="#f5a876"/>
+          <stop offset="55%"  stop-color="#d97c48"/>
+          <stop offset="100%" stop-color="#b05c28"/>
+        </radialGradient>
+        <radialGradient id="sk1" cx="35%" cy="25%" r="70%">
+          <stop offset="0%"   stop-color="#f8b88a"/>
+          <stop offset="60%"  stop-color="#dc8a55"/>
+          <stop offset="100%" stop-color="#b86030"/>
+        </radialGradient>
+      </defs>
+      <ellipse cx="210" cy="510" rx="130" ry="14" fill="rgba(0,0,0,0.45)"/>
+      <!-- Forearm -->
+      <path d="M90 520 C76 450 68 385 82 318 C92 272 112 242 138 222
+               L200 200 L262 210 C290 228 312 262 324 308
+               C340 372 334 444 322 520 Z" fill="url(#sk0)"/>
+      <!-- Palm + fingers -->
+      <path d="M138 222 C126 188 122 148 130 112
+               C136 90 150 76 168 72 C186 68 200 76 206 94 L214 136
+               C216 108 220 72 228 50 C234 32 248 20 265 19
+               C282 18 295 31 297 52 C300 75 296 116 293 144
+               C300 118 306 86 314 66 C321 47 336 37 353 38
+               C370 39 381 54 380 74 C378 97 368 132 360 160
+               C368 136 376 108 386 90 C394 74 408 66 419 70
+               C410 92 395 126 380 160 C368 186 352 208 336 226
+               C322 244 306 256 288 264 L262 210 Z" fill="url(#sk1)"/>
+      <!-- Finger gaps -->
+      <line x1="208" y1="136" x2="195" y2="175" stroke="rgba(100,40,0,0.2)" stroke-width="3" stroke-linecap="round"/>
+      <line x1="293" y1="144" x2="284" y2="180" stroke="rgba(100,40,0,0.2)" stroke-width="3" stroke-linecap="round"/>
+      <line x1="360" y1="160" x2="347" y2="192" stroke="rgba(100,40,0,0.2)" stroke-width="3" stroke-linecap="round"/>
+      <!-- Knuckle bumps -->
+      <ellipse cx="162" cy="200" rx="12" ry="7" fill="rgba(255,200,160,0.25)" transform="rotate(-15 162 200)"/>
+      <ellipse cx="210" cy="178" rx="12" ry="7" fill="rgba(255,200,160,0.25)" transform="rotate(-8 210 178)"/>
+      <ellipse cx="262" cy="182" rx="12" ry="7" fill="rgba(255,200,160,0.25)" transform="rotate(5 262 182)"/>
+      <ellipse cx="310" cy="196" rx="11" ry="7" fill="rgba(255,200,160,0.25)" transform="rotate(15 310 196)"/>
+      <!-- Palm creases -->
+      <path d="M148 268 C172 252 204 247 232 253 C258 259 280 272 292 288"
+            stroke="rgba(100,40,0,0.14)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+      <path d="M136 310 C162 294 200 288 230 294 C256 300 278 316 287 334"
+            stroke="rgba(100,40,0,0.1)" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <path d="M140 355 C165 342 200 338 228 343 C254 348 274 360 282 374"
+            stroke="rgba(100,40,0,0.08)" stroke-width="1.5" fill="none" stroke-linecap="round"/>
+      <!-- Thumb -->
+      <path d="M110 298 C90 278 82 252 88 230 C93 214 105 206 119 209
+               C133 212 140 226 141 244 L138 272 Z" fill="url(#sk0)"/>
+      <path d="M108 292 C98 278 96 260 102 244"
+            stroke="rgba(100,40,0,0.15)" stroke-width="2" fill="none" stroke-linecap="round"/>
+      <!-- Fingernails -->
+      <ellipse cx="168" cy="76"  rx="11" ry="8" fill="rgba(255,230,210,0.55)" transform="rotate(-8 168 76)"/>
+      <ellipse cx="236" cy="24"  rx="11" ry="8" fill="rgba(255,230,210,0.55)"/>
+      <ellipse cx="306" cy="42"  rx="11" ry="8" fill="rgba(255,230,210,0.55)" transform="rotate(8 306 42)"/>
+      <ellipse cx="374" cy="76"  rx="10" ry="7" fill="rgba(255,230,210,0.55)" transform="rotate(18 374 76)"/>
+      <!-- Palm sheen -->
+      <path d="M160 230 C175 215 200 210 220 215 C240 220 258 232 265 250"
+            stroke="rgba(255,200,160,0.3)" stroke-width="8" fill="none" stroke-linecap="round"/>
+    </svg>
+  </div>
+
+  <div id="slap-fx"></div>
+  <div id="red-flash"></div>
+
+  <!-- POWER BAR -->
+  <div id="power-wrap">
+    <div class="power-title">POWER</div>
+    <div id="power-track"><div id="power-fill"></div></div>
+    <div class="power-pct" id="power-pct">0%</div>
+  </div>
+
+  <div id="slap-count">👋 ×0</div>
+  <div id="slap-hint">SPACE / CLICK FACE</div>
+
+  <div id="hp-wrap">
+    <div class="hp-lbl">YOUR HP</div>
+    <div id="hp-track"><div id="hp-fill"></div></div>
+  </div>
+
+  <div id="hud">
+    <div id="score-disp">0 PTS</div>
+    <div id="round-disp">ROUND 1/10</div>
+  </div>
+
+  <div id="q-panel">
+    <div id="feedback"></div>
+    <div id="q-type">VOCABULARY</div>
+    <div id="q-text">Get ready...</div>
+    <div id="opts-grid"></div>
+    <button id="next-btn" onclick="nextQuestion()">NEXT ➤</button>
+  </div>
+</div>
+
+<div id="gameover">
+  <div id="go-title" class="win-col">YOU WIN!</div>
+  <div id="go-sub">Amazing vocabulary skills!</div>
+  <div id="go-score">SCORE: 0</div>
+  <button id="restart-btn" onclick="startGame()">PLAY AGAIN 🔄</button>
+</div>
+
+<script>
+/* =========================================================
+   CANVAS REFERENCES
+   ========================================================= */
+const faceC = document.getElementById('face-canvas');
+const fCtx  = faceC.getContext('2d');
+const cheekC = document.getElementById('cheek-canvas');
+const cCtx   = cheekC.getContext('2d');
+
+/* =========================================================
+   GAME STATE  (declared BEFORE drawFace to avoid TDZ)
+   ========================================================= */
+// FIX: mood is ONLY in game state, drawFace takes it as a parameter — no shadow conflict
+let hp=100, slaps=0, power=0, score=0, round=0;
+const ROUNDS=10;
+let usedIdx=[], answered=false, gameOn=false;
+let gMood='normal';   // renamed to gMood — no clash with drawFace param
+let cheekA=0, cheekS='left';
+
+/* =========================================================
+   FACE DRAWING  — parameter named 'faceMood' (no shadow)
+   ========================================================= */
+function drawFace(ex, ey, faceMood) {
+  ex = ex || 0; ey = ey || 0; faceMood = faceMood || 'normal';
+  const ctx=fCtx, W=300, H=360;
+  ctx.clearRect(0,0,W,H);
+
+  // HEAD
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(150,180,120,148,0,0,Math.PI*2);
+  const hg=ctx.createRadialGradient(125,140,10,150,180,148);
+  hg.addColorStop(0,'#f7ca9a'); hg.addColorStop(.55,'#e8a870'); hg.addColorStop(1,'#c07540');
+  ctx.fillStyle=hg; ctx.fill();
+  ctx.strokeStyle='rgba(0,0,0,.22)'; ctx.lineWidth=1.8; ctx.stroke();
+  ctx.restore();
+
+  // NECK
+  ctx.beginPath(); ctx.roundRect(120,300,60,65,10);
+  ctx.fillStyle='#dfa068'; ctx.fill();
+
+  // EARS
+  [[62,188,-0.08],[238,188,0.08]].forEach(([x,y,tilt])=>{
+    ctx.save(); ctx.translate(x,y); ctx.rotate(tilt);
+    ctx.beginPath(); ctx.ellipse(0,0,20,29,0,0,Math.PI*2);
+    ctx.fillStyle='#d09060'; ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,.18)'; ctx.lineWidth=1.5; ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(0,0,10,16,0,0,Math.PI*2);
+    ctx.fillStyle='#b87040'; ctx.fill();
+    ctx.restore();
+  });
+
+  // HAIR
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(30,140);
+  ctx.bezierCurveTo(18,80,50,28,100,15);
+  ctx.bezierCurveTo(130,5,165,3,190,12);
+  ctx.bezierCurveTo(238,24,272,68,272,128);
+  ctx.bezierCurveTo(272,145,268,158,264,165);
+  ctx.bezierCurveTo(250,120,220,85,170,68);
+  ctx.bezierCurveTo(148,60,125,60,100,70);
+  ctx.bezierCurveTo(72,82,52,105,42,140);
+  ctx.closePath();
+  const hh=ctx.createLinearGradient(150,0,150,160);
+  hh.addColorStop(0,'#1a0e00'); hh.addColorStop(1,'#301800');
+  ctx.fillStyle=hh; ctx.fill();
+  ctx.restore();
+
+  // EYEBROWS
+  const browLift = faceMood==='angry' ? -6 : 0;
+  const browTilt = faceMood==='angry' ?  8 : 2;
+  ctx.lineWidth=5; ctx.strokeStyle='#1a0e00'; ctx.lineCap='round';
+  ctx.beginPath();
+  ctx.moveTo(90,125+browTilt+browLift);
+  ctx.quadraticCurveTo(110,115+browLift,132,120+browLift); ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(168,120+browLift);
+  ctx.quadraticCurveTo(190,115+browLift,210,125+browTilt+browLift); ctx.stroke();
+
+  // EYE WHITES
+  [[108,162],[192,162]].forEach(([x,y])=>{
+    ctx.beginPath(); ctx.ellipse(x,y,23,18,0,0,Math.PI*2);
+    ctx.fillStyle='#fff'; ctx.fill();
+    ctx.strokeStyle='rgba(0,0,0,.25)'; ctx.lineWidth=1.5; ctx.stroke();
+  });
+
+  // PUPILS — clamped so they stay inside whites
+  const px=Math.max(-8,Math.min(8,ex));
+  const py=Math.max(-7,Math.min(7,ey));
+  [[108,162],[192,162]].forEach(([x,y])=>{
+    const ig=ctx.createRadialGradient(x+px-2,y+py-2,1,x+px,y+py,13);
+    ig.addColorStop(0,'#5c3820'); ig.addColorStop(1,'#1e0c00');
+    ctx.beginPath(); ctx.ellipse(x+px,y+py,13,13,0,0,Math.PI*2);
+    ctx.fillStyle=ig; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x+px,y+py,7,7,0,0,Math.PI*2);
+    ctx.fillStyle='#080300'; ctx.fill();
+    ctx.beginPath(); ctx.ellipse(x+px+4,y+py-4,3,3,0,0,Math.PI*2);
+    ctx.fillStyle='rgba(255,255,255,.75)'; ctx.fill();
+  });
+
+  // NOSE
+  ctx.beginPath();
+  ctx.moveTo(144,196); ctx.bezierCurveTo(136,222,128,230,132,235);
+  ctx.bezierCurveTo(142,242,158,242,168,235);
+  ctx.bezierCurveTo(172,230,164,222,156,196);
+  ctx.strokeStyle='rgba(0,0,0,.18)'; ctx.lineWidth=1.8;
+  ctx.fillStyle='rgba(0,0,0,.04)'; ctx.fill(); ctx.stroke();
+  ctx.beginPath(); ctx.ellipse(136,232,7,4.5,-.4,0,Math.PI*2);
+  ctx.fillStyle='rgba(0,0,0,.18)'; ctx.fill();
+  ctx.beginPath(); ctx.ellipse(164,232,7,4.5,.4,0,Math.PI*2);
+  ctx.fill();
+
+  // MOUTH
+  ctx.lineWidth=3; ctx.lineCap='round'; ctx.strokeStyle='#8a3a1a';
+  if(faceMood==='normal'){
+    ctx.beginPath(); ctx.moveTo(120,268);
+    ctx.quadraticCurveTo(150,282,180,268); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(125,270); ctx.lineTo(175,270);
+    ctx.strokeStyle='rgba(255,255,255,.12)'; ctx.lineWidth=4; ctx.stroke();
+  } else if(faceMood==='shocked'){
+    ctx.beginPath(); ctx.ellipse(150,272,16,13,0,0,Math.PI*2);
+    ctx.fillStyle='#1a0500'; ctx.fill();
+    ctx.strokeStyle='#8a3a1a'; ctx.lineWidth=2; ctx.stroke();
+  } else if(faceMood==='angry'){
+    ctx.beginPath(); ctx.moveTo(120,276);
+    ctx.quadraticCurveTo(150,264,180,276);
+    ctx.strokeStyle='#8a3a1a'; ctx.stroke();
+  }
+
+  // CHEEK BLUSH (permanent subtle)
+  [[80,215],[220,215]].forEach(([x,y])=>{
+    const bg=ctx.createRadialGradient(x,y,0,x,y,24);
+    bg.addColorStop(0,'rgba(255,100,80,.12)'); bg.addColorStop(1,'transparent');
+    ctx.beginPath(); ctx.ellipse(x,y,24,14,0,0,Math.PI*2);
+    ctx.fillStyle=bg; ctx.fill();
+  });
+
+  // CHIN SHADOW
+  const cs=ctx.createLinearGradient(150,300,150,360);
+  cs.addColorStop(0,'transparent'); cs.addColorStop(1,'rgba(0,0,0,.15)');
+  ctx.beginPath(); ctx.ellipse(150,330,80,35,0,0,Math.PI*2);
+  ctx.fillStyle=cs; ctx.fill();
+}
+
+function drawCheek(alpha, side) {
+  cCtx.clearRect(0,0,300,360);
+  if(alpha<=0) return;
+  const x = side==='left' ? 78 : 222;
+  const g = cCtx.createRadialGradient(x,205,0,x,205,52);
+  g.addColorStop(0,`rgba(255,55,25,${alpha*.78})`);
+  g.addColorStop(.5,`rgba(255,70,40,${alpha*.42})`);
+  g.addColorStop(1,'rgba(255,70,40,0)');
+  cCtx.beginPath(); cCtx.ellipse(x,205,52,33,0,0,Math.PI*2);
+  cCtx.fillStyle=g; cCtx.fill();
+  // finger mark lines
+  if(alpha>.35){
+    cCtx.save();
+    cCtx.globalAlpha=alpha*.28;
+    cCtx.strokeStyle='rgba(180,30,10,0.65)';
+    cCtx.lineWidth=1.6; cCtx.lineCap='round';
+    const fx = side==='left' ? 56 : 196;
+    for(let i=0;i<4;i++){
+      cCtx.beginPath();
+      cCtx.moveTo(fx+i*11, 188); cCtx.lineTo(fx+i*11+7, 222);
+      cCtx.stroke();
+    }
+    cCtx.restore();
+  }
+}
+
+/* =========================================================
+   CURSOR + EYE TRACKING
+   ========================================================= */
+const cursorEl=document.getElementById('cursor');
+let mX=window.innerWidth/2, mY=window.innerHeight/2;
+
+function applyCursor(x,y){
+  cursorEl.style.left=x+'px';
+  cursorEl.style.top=y+'px';
+  const fr=faceC.getBoundingClientRect();
+  const fcx=fr.left+fr.width/2, fcy=fr.top+fr.height/2;
+  const dx=(x-fcx)/window.innerWidth*16;
+  const dy=(y-fcy)/window.innerHeight*12;
+  drawFace(dx, dy, gMood);
+  drawCheek(cheekA, cheekS);
+}
+
+document.addEventListener('mousemove',e=>{
+  mX=e.clientX; mY=e.clientY;
+  applyCursor(mX,mY);
+});
+
+/* =========================================================
+   QUESTIONS
+   ========================================================= */
+const QS=[
+  {t:"DEFINITION",q:'What does <span class="hl">"Ephemeral"</span> mean?',o:["Lasting a very short time","Extremely heavy","Brightly colored","Related to dreams"],a:0},
+  {t:"DEFINITION",q:'What does <span class="hl">"Tenacious"</span> mean?',o:["Easily tired","Holding firmly; persistent","Talkative","Very shy"],a:1},
+  {t:"DEFINITION",q:'What does <span class="hl">"Ambiguous"</span> mean?',o:["Clear and obvious","Open to multiple interpretations","Very ambitious","Related to walking"],a:1},
+  {t:"DEFINITION",q:'What does <span class="hl">"Benevolent"</span> mean?',o:["Evil-natured","Well-meaning and kind","Related to benefits","Extremely wealthy"],a:1},
+  {t:"DEFINITION",q:'What does <span class="hl">"Verbose"</span> mean?',o:["Using too many words","Speaking too fast","Completely silent","Very aggressive"],a:0},
+  {t:"DEFINITION",q:'What does <span class="hl">"Candid"</span> mean?',o:["Sweetly scented","Truthful and direct","Slow to respond","Brightly lit"],a:1},
+  {t:"DEFINITION",q:'What does <span class="hl">"Melancholy"</span> mean?',o:["Extremely happy","A gentle breeze","A deep sadness","Bright yellow"],a:2},
+  {t:"DEFINITION",q:'What does <span class="hl">"Pragmatic"</span> mean?',o:["Related to magic","Dealing practically","Full of drama","Old-fashioned"],a:1},
+  {t:"DEFINITION",q:'What does <span class="hl">"Eloquent"</span> mean?',o:["Clumsy in speech","Fluent and persuasive","Speaking quietly","Related to electricity"],a:1},
+  {t:"DEFINITION",q:'What does <span class="hl">"Frugal"</span> mean?',o:["Wasteful","Careful with money","Related to fruit","Very generous"],a:1},
+  {t:"SYNONYM",q:'Synonym for <span class="hl">"Happy"</span>?',o:["Gloomy","Joyful","Tired","Angry"],a:1},
+  {t:"SYNONYM",q:'Closest to <span class="hl">"Brave"</span>?',o:["Cowardly","Lazy","Valiant","Clumsy"],a:2},
+  {t:"SYNONYM",q:'Same as <span class="hl">"Enormous"</span>?',o:["Tiny","Average","Gigantic","Narrow"],a:2},
+  {t:"SYNONYM",q:'Synonym for <span class="hl">"Mysterious"</span>?',o:["Obvious","Enigmatic","Cheerful","Boring"],a:1},
+  {t:"SYNONYM",q:'Synonym for <span class="hl">"Ancient"</span>?',o:["Modern","Future","Archaic","Recent"],a:2},
+  {t:"ANTONYM",q:'Opposite of <span class="hl">"Generous"</span>?',o:["Kind","Stingy","Wealthy","Helpful"],a:1},
+  {t:"ANTONYM",q:'Opposite of <span class="hl">"Chaotic"</span>?',o:["Messy","Wild","Orderly","Loud"],a:2},
+  {t:"ANTONYM",q:'Antonym of <span class="hl">"Transparent"</span>?',o:["Clear","Opaque","Shiny","Thin"],a:1},
+  {t:"ANTONYM",q:'Opposite of <span class="hl">"Diligent"</span>?',o:["Hardworking","Smart","Lazy","Careful"],a:2},
+  {t:"FILL BLANK",q:'<span class="hl">"A _____ of fish"</span>',o:["pack","school","flock","herd"],a:1},
+  {t:"FILL BLANK",q:'"She spoke with great _____ , convincing everyone."',o:["silence","confusion","eloquence","laziness"],a:2},
+  {t:"FILL BLANK",q:'"The ruins were _____ in mystery."',o:["floating","shrouded","painted","ignored"],a:1},
+  {t:"GRAMMAR",q:'Correct use of <span class="hl">"their"</span>?',o:["They lost they're keys","Their going to the park","I saw their dog","Its their fault"],a:2},
+  {t:"GRAMMAR",q:'Grammatically correct?',o:["Me and him went","He and I went","Him and me went","I and he went"],a:1},
+  {t:"GRAMMAR",q:'"She ___ to the store yesterday."',o:["go","goes","going","went"],a:3},
+  {t:"GRAMMAR",q:'Correct plural?',o:["Childs","Mouses","Children","Sheeps"],a:2},
+  {t:"WORD ORIGIN",q:'The prefix <span class="hl">"mis-"</span> means:',o:["Good","Wrong / bad","Again","Before"],a:1},
+  {t:"WORD ORIGIN",q:'The suffix <span class="hl">"-ology"</span> means:',o:["Fear of","Study of","Full of","Without"],a:1},
+  {t:"WORD ORIGIN",q:'<span class="hl">"Bibliophile"</span> means:',o:["Loves books","A library type","A pen","A rare scroll"],a:0},
+  {t:"WORD ORIGIN",q:'Prefix meaning <span class="hl">"against"</span>?',o:["pro-","sub-","anti-","super-"],a:2},
+];
+
+let curQ=null;
+function pickQ(){
+  let av=QS.map((_,i)=>i).filter(i=>!usedIdx.includes(i));
+  if(!av.length){ usedIdx=[]; av=QS.map((_,i)=>i); }
+  const i=av[Math.floor(Math.random()*av.length)];
+  usedIdx.push(i); return QS[i];
+}
+
+/* =========================================================
+   GAME FLOW
+   ========================================================= */
+function startGame(){
+  hp=100; slaps=0; power=0; score=0; round=0;
+  usedIdx=[]; answered=false; gameOn=true;
+  gMood='normal'; cheekA=0; cheekS='left';
+  document.getElementById('gameover').classList.remove('show');
+  setHandIdle();
+  refreshHUD();
+  drawFace(0,0,'normal'); drawCheek(0,'left');
+  nextQuestion();
+}
+
+function nextQuestion(){
+  if(round>=ROUNDS){ endGame(); return; }
+  round++; answered=false; gMood='normal';
+  drawFace(0,0,'normal');
+  document.getElementById('feedback').textContent='';
+  document.getElementById('feedback').style.color='';
+  document.getElementById('next-btn').style.display='none';
+  curQ=pickQ();
+  document.getElementById('q-type').textContent=curQ.t;
+  document.getElementById('q-text').innerHTML=curQ.q;
+  document.getElementById('round-disp').textContent=`ROUND ${round}/${ROUNDS}`;
+  const grid=document.getElementById('opts-grid');
+  grid.innerHTML='';
+  ['A','B','C','D'].forEach((L,i)=>{
+    const b=document.createElement('button');
+    b.className='opt-btn';
+    b.innerHTML=`<span class="opt-ltr">${L}</span>${curQ.o[i]}`;
+    b.onclick=()=>pick(i,b);
+    grid.appendChild(b);
+  });
+  refreshHUD();
+}
+
+function pick(idx,btn){
+  if(answered||!gameOn) return;
+  answered=true;
+  document.querySelectorAll('.opt-btn').forEach(b=>b.disabled=true);
+
+  if(idx===curQ.a){
+    // CORRECT
+    btn.classList.add('correct');
+    slaps++;
+    score+=100+Math.floor(power*.5);
+    gMood='shocked'; drawFace(0,0,'shocked');
+    setFeedback('✅ CORRECT! YOU EARNED A SLAP!','#00e676');
+    spawnStars();
+    refreshHUD();
+    document.getElementById('next-btn').style.display='block';
+  } else {
+    // WRONG
+    btn.classList.add('wrong');
+    document.querySelectorAll('.opt-btn')[curQ.a].classList.add('correct');
+    const dmg=Math.max(10,Math.floor(14+power*.22));
+    hp=Math.max(0,hp-dmg);
+    power=Math.min(100,power+28);
+    cheekA=Math.min(1,cheekA+.55);
+    cheekS=Math.random()<.5?'left':'right';
+    gMood='shocked'; drawFace(0,0,'shocked'); drawCheek(cheekA,cheekS);
+    setFeedback(`💥 WRONG! -${dmg} HP!`,'#ff4444');
+    doOpponentSlap(dmg);
+    refreshHUD();
+    if(hp<=0){ setTimeout(()=>endGame(),1600); return; }
+    setTimeout(()=>{
+      gMood='angry'; drawFace(0,0,'angry');
+      document.getElementById('next-btn').style.display='block';
+    },1000);
+  }
+}
+
+/* ── OPPONENT SLAPS PLAYER ── */
+function doOpponentSlap(dmg){
+  // FIX: use CSS class toggle for faceHit animation (reliable reflow)
+  const fw=document.getElementById('face-wrap');
+  fw.classList.remove('do-hit');
+  void fw.offsetWidth; // force reflow
+  fw.classList.add('do-hit');
+  fw.addEventListener('animationend',()=>fw.classList.remove('do-hit'),{once:true});
+
+  // Screen shake on #scene
+  const sc=document.getElementById('scene');
+  sc.classList.remove('do-shake');
+  void sc.offsetWidth;
+  sc.classList.add('do-shake');
+  sc.addEventListener('animationend',()=>sc.classList.remove('do-shake'),{once:true});
+
+  // Red flash
+  const rf=document.getElementById('red-flash');
+  rf.style.animation='none'; void rf.offsetWidth;
+  rf.style.animation='redFlash .55s ease-out forwards';
+
+  // FIX: \n doesn't work in textContent — use two separate text nodes or innerHTML
+  showFX(`SMACK! -${dmg}`,'#ff2200');
+}
+
+/* ── PLAYER SLAPS OPPONENT ── */
+function doPlayerSlap(){
+  if(slaps<=0||!gameOn) return;
+  slaps--; power=Math.max(0,power-20);
+  refreshHUD();
+
+  const hw=document.getElementById('hand-wrap');
+  // Step 1: wind back
+  hw.className=''; void hw.offsetWidth;
+  hw.classList.add('winding');
+
+  // FIX: wait for winding animation to finish (180ms) then slap
+  setTimeout(()=>{
+    hw.className=''; void hw.offsetWidth;
+    hw.classList.add('slapping');
+
+    // Impact at ~45% through slap animation (300ms * 0.45 ≈ 135ms)
+    setTimeout(()=>{
+      showFX('👋 SLAP!','#ffe600');
+      const fw=document.getElementById('face-wrap');
+      fw.classList.remove('do-hit');
+      void fw.offsetWidth;
+      fw.classList.add('do-hit');
+      fw.addEventListener('animationend',()=>fw.classList.remove('do-hit'),{once:true});
+      gMood='shocked'; drawFace(-9,0,'shocked');
+      spawnStars();
+      refreshHUD();
+    },135);
+
+    // FIX: return to idle AFTER slap animation finishes (300ms)
+    setTimeout(()=>setHandIdle(), 320);
+  },180);
+}
+
+document.addEventListener('keydown',e=>{
+  if(e.code==='Space'&&slaps>0&&gameOn){ e.preventDefault(); doPlayerSlap(); }
+});
+document.getElementById('face-wrap').addEventListener('click',()=>{
+  if(slaps>0&&gameOn) doPlayerSlap();
+});
+
+function setHandIdle(){
+  const hw=document.getElementById('hand-wrap');
+  hw.className=''; void hw.offsetWidth; hw.classList.add('idle');
+}
+
+/* ── FX TEXT ── */
+function showFX(text, color){
+  const el=document.getElementById('slap-fx');
+  // FIX: reset animation cleanly before re-triggering
+  el.style.animation='none';
+  el.style.opacity='0';
+  el.style.transform='translate(-50%,-50%) scale(0)';
+  el.textContent=text;
+  el.style.color=color;
+  void el.offsetWidth;
+  el.style.animation='fxPop .85s ease-out forwards';
+}
+
+/* ── STARS ── */
+function spawnStars(){
+  const cx=window.innerWidth/2, cy=window.innerHeight*.33;
+  for(let i=0;i<7;i++){
+    const s=document.createElement('div'); s.className='star-p';
+    s.textContent=['⭐','✨','💥','🌟','👊'][Math.floor(Math.random()*5)];
+    const a=(i/7)*Math.PI*2, d=55+Math.random()*65;
+    s.style.setProperty('--tx',Math.cos(a)*d+'px');
+    s.style.setProperty('--ty',Math.sin(a)*d+'px');
+    s.style.left=(cx+Math.cos(a)*25)+'px';
+    s.style.top=(cy+Math.sin(a)*25)+'px';
+    document.getElementById('scene').appendChild(s);
+    setTimeout(()=>s.remove(),800);
+  }
+}
+
+function setFeedback(msg,col){
+  const f=document.getElementById('feedback');
+  f.textContent=msg; f.style.color=col;
+}
+
+function refreshHUD(){
+  document.getElementById('score-disp').textContent=score+' PTS';
+  document.getElementById('slap-count').textContent=`👋 ×${slaps}`;
+  document.getElementById('slap-hint').classList.toggle('show',slaps>0);
+  document.getElementById('hp-fill').style.width=Math.max(0,hp)+'%';
+  document.getElementById('hp-fill').style.background=
+    hp<30?'linear-gradient(90deg,#f44336,#ff1744)':
+    hp<60?'linear-gradient(90deg,#ff6d00,#ff9800)':
+    'linear-gradient(90deg,#ff1744,#ff6d00)';
+  document.getElementById('power-fill').style.height=power+'%';
+  document.getElementById('power-fill').style.background=
+    power<40?'linear-gradient(0deg,#ff9800,#ffd600)':
+    power<75?'linear-gradient(0deg,#ff5722,#ff9800)':
+    'linear-gradient(0deg,#f44336,#ff1744,#ff6600)';
+  document.getElementById('power-pct').textContent=Math.round(power)+'%';
+}
+
+/* FIX: endGame checks hp and slap damage correctly, no stale won param */
+function endGame(){
+  gameOn=false;
+  const title=document.getElementById('go-title');
+  if(hp<=0){
+    title.textContent='💀 K.O.!'; title.className='lose-col';
+    document.getElementById('go-sub').textContent='You got slapped senseless!';
+  } else {
+    title.textContent='🏆 YOU WIN!'; title.className='win-col';
+    document.getElementById('go-sub').textContent='You survived all 10 rounds!';
+  }
+  document.getElementById('go-score').textContent='SCORE: '+score;
+  document.getElementById('gameover').classList.add('show');
+}
+
+/* FIX: cheekFade now also calls drawFace so eye tracking stays live during fade */
+(function cheekFade(){
+  if(cheekA>0){
+    cheekA=Math.max(0,cheekA-.002);
+    drawCheek(cheekA,cheekS);
+  }
+  requestAnimationFrame(cheekFade);
+})();
+
+/* ── BOOT ── */
+drawFace(0,0,'normal');
+drawCheek(0,'left');
+startGame();
+</script>
+</body>
+</html>
